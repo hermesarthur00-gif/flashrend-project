@@ -8,6 +8,8 @@ import { getPublicConfig } from "@/lib/server/public-config";
 
 export const metadata: Metadata = {
   title: "Contact",
+  alternates: { canonical: "/contact" },
+  openGraph: { url: "/contact" },
   description: "Une question sur FlashRend ? Écrivez-nous.",
 };
 
@@ -15,7 +17,7 @@ export default async function ContactPage() {
   const siteConfig = await getPublicConfig();
   return (
     <>
-      <PageHero eyebrow="Contact" title="Parlons-en." lead="Une question sur FlashRend, votre compte ou un partenariat ? Écrivez-nous, on vous répond par e-mail." glyph="doge" />
+      <PageHero path="/contact" eyebrow="Contact" title="Parlons-en." lead="Une question sur FlashRend, votre compte ou un partenariat ? Écrivez-nous, on vous répond par e-mail." glyph="doge" />
 
       <section className="mx-auto grid max-w-[1200px] gap-10 px-4 pt-12 pb-16 md:grid-cols-12 md:gap-16 md:px-8 md:pt-20 md:pb-24">
         <div data-reveal className="md:col-span-7">

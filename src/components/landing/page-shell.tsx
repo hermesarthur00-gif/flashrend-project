@@ -1,3 +1,4 @@
+import { BreadcrumbJsonLd } from "@/components/json-ld";
 import { BoltWatermark, FloatingGlyph, Stripes } from "@/components/ui/decor";
 import { getSettings } from "@/lib/server/settings";
 
@@ -7,13 +8,17 @@ export function PageHero({
   title,
   lead,
   glyph,
+  path,
 }: {
+  path?: string;
   eyebrow: string;
   title: string;
   lead?: string;
   glyph?: "btc" | "eth" | "bnb" | "doge";
 }) {
   return (
+    <>
+    {path && <BreadcrumbJsonLd path={path} />}
     <section className="mx-auto max-w-[1200px] px-3 pt-1 md:px-8 md:pt-2">
       <div className="overflow-hidden rounded-xl bg-band">
         <div data-hero-copy className="relative flex flex-col gap-4 overflow-hidden rounded-xl bg-flash px-5 pt-8 pb-8 text-on-flash md:px-16 md:pt-14 md:pb-14">
@@ -30,16 +35,17 @@ export function PageHero({
         </div>
       </div>
     </section>
+    </>
   );
 }
 
 export type LegalSection = { id: string; title: string; body: React.ReactNode };
 
 /** Page de texte juridique avec sommaire. */
-export async function LegalPage({ eyebrow, title, intro, sections }: { eyebrow: string; title: string; intro?: string; sections: LegalSection[] }) {
+export async function LegalPage({ path, eyebrow, title, intro, sections }: { path?: string; eyebrow: string; title: string; intro?: string; sections: LegalSection[] }) {
   return (
     <>
-      <PageHero eyebrow={eyebrow} title={title} lead={intro} />
+      <PageHero path={path} eyebrow={eyebrow} title={title} lead={intro} />
       <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-10 pb-16 md:grid-cols-12 md:gap-12 md:px-8 md:pt-16 md:pb-24">
         <aside className="md:col-span-4">
           <nav aria-label="Sommaire" className="rounded-lg border border-line bg-surface-raised p-5 md:sticky md:top-6">

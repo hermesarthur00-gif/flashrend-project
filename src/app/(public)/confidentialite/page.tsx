@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/landing/page-shell";
 import { getPublicConfig } from "@/lib/server/public-config";
 
-export const metadata: Metadata = { title: "Confidentialité" };
+export const metadata: Metadata = { title: "Confidentialité", description: "Données collectées par FlashRend, usages, durées de conservation et vos droits.", alternates: { canonical: "/confidentialite" }, openGraph: { url: "/confidentialite" } };
 
 export default async function PrivacyPage() {
   const siteConfig = await getPublicConfig();
   return (
     <LegalPage
+      path="/confidentialite"
       eyebrow="Légal"
       title="Politique de confidentialité"
       intro="Quelles données nous collectons, pourquoi, et comment vous gardez la main dessus."

@@ -3,13 +3,14 @@ import Link from "next/link";
 import { LegalPage } from "@/components/landing/page-shell";
 import { getPublicConfig } from "@/lib/server/public-config";
 
-export const metadata: Metadata = { title: "Conditions générales" };
+export const metadata: Metadata = { title: "Conditions générales", description: "Conditions générales d'utilisation du service FlashRend.", alternates: { canonical: "/conditions-generales" }, openGraph: { url: "/conditions-generales" } };
 
 export default async function TermsPage() {
   const siteConfig = await getPublicConfig();
   const { legal } = siteConfig;
   return (
     <LegalPage
+      path="/conditions-generales"
       eyebrow="Légal"
       title="Conditions générales d'utilisation"
       intro="Les règles qui encadrent l'utilisation de FlashRend. Lisez-les avant d'ouvrir un compte."

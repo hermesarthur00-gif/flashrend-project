@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/landing/page-shell";
 import { getPublicConfig } from "@/lib/server/public-config";
 
-export const metadata: Metadata = { title: "Avertissement sur les risques" };
+export const metadata: Metadata = { title: "Avertissement sur les risques", description: "Perte en capital, volatilité, stablecoins : ce qu'il faut savoir avant d'investir en crypto avec FlashRend.", alternates: { canonical: "/risques" }, openGraph: { url: "/risques" } };
 
 export default async function RisksPage() {
   const siteConfig = await getPublicConfig();
   return (
     <LegalPage
+      path="/risques"
       eyebrow="Avant d'investir"
       title="Avertissement sur les risques"
       intro="Investir en crypto peut rapporter, et peut aussi faire perdre de l'argent. Voici ce qu'il faut savoir."

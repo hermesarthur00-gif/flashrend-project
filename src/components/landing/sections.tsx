@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { JsonLd } from "@/components/json-ld";
 import { Logo } from "@/components/ui/logo";
 import { ButtonLink } from "@/components/ui/button";
 import { ASSETS, CryptoIcon, PriceChange } from "@/components/ui/finance";
@@ -209,6 +210,15 @@ export async function Faq() {
   const siteConfig = await getPublicConfig();
   const faq = getFaq(siteConfig);
   return (
+    <>
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        inLanguage: "fr-FR",
+        mainEntity: faq.map((q) => ({ "@type": "Question", name: q.q, acceptedAnswer: { "@type": "Answer", text: q.a } })),
+      }}
+    />
     <section id="faq" className="mx-auto grid max-w-[1200px] gap-3 px-4 pb-14 md:grid-cols-3 md:gap-16 md:px-8 md:pb-30">
       <div data-reveal className="relative flex flex-col gap-3 md:gap-4">
         <span aria-hidden="true" className="absolute top-[-24px] right-2 font-display text-[160px] leading-none text-flash md:hidden">
@@ -250,6 +260,7 @@ export async function Faq() {
         </p>
       </div>
     </section>
+    </>
   );
 }
 

@@ -8,6 +8,8 @@ import { IconArrowRight, IconEye, IconShieldCheck, iconProps } from "@/component
 
 export const metadata: Metadata = {
   title: "À propos",
+  alternates: { canonical: "/a-propos" },
+  openGraph: { url: "/a-propos" },
   description: "FlashRend rend l'investissement en crypto simple pour les débutants : un profil, un virement, et nous gérons la répartition.",
 };
 
@@ -33,6 +35,7 @@ export default function AboutPage() {
   return (
     <>
       <PageHero
+        path="/a-propos"
         eyebrow="À propos"
         title="La crypto, enfin à portée de tous."
         lead="FlashRend est né d'un constat simple : beaucoup de gens veulent investir en crypto, mais ne savent pas par où commencer."

@@ -27,10 +27,19 @@ export const metadata: Metadata = {
   },
   description:
     `Choisissez un profil et un montant : ${siteConfig.name} répartit votre argent sur les cryptos qui vous correspondent et suit tout pour vous.`,
+  applicationName: siteConfig.name,
+  keywords: ["investir en crypto", "crypto pour débutants", "investissement crypto", "portefeuille crypto", "profil prudent équilibré dynamique", siteConfig.name],
+  alternates: { canonical: "/" },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     type: "website",
     locale: "fr_FR",
     siteName: siteConfig.name,
+    url: "/",
   },
   twitter: { card: "summary_large_image" },
 };

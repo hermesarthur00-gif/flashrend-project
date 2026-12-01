@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/landing/page-shell";
 import { getPublicConfig } from "@/lib/server/public-config";
 
-export const metadata: Metadata = { title: "Mentions légales" };
+export const metadata: Metadata = { title: "Mentions légales", description: "Éditeur, hébergeur et informations légales de FlashRend.", alternates: { canonical: "/mentions-legales" }, openGraph: { url: "/mentions-legales" } };
 
 export default async function LegalNoticePage() {
   const siteConfig = await getPublicConfig();
   const { legal } = siteConfig;
   return (
     <LegalPage
+      path="/mentions-legales"
       eyebrow="Légal"
       title="Mentions légales"
       sections={[
