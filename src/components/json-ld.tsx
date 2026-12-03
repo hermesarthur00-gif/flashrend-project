@@ -35,7 +35,7 @@ export function SiteJsonLd() {
             "@id": `${url}/#organization`,
             name: siteConfig.name,
             url,
-            logo: { "@type": "ImageObject", url: absoluteUrl("/icon.svg") },
+            logo: { "@type": "ImageObject", url: absoluteUrl("/icons/icon-512.png"), width: 512, height: 512 },
             email: siteConfig.contact.email,
             description: "Plateforme française d'investissement en crypto pour débutants : un profil, un virement, FlashRend gère la répartition.",
             contactPoint: { "@type": "ContactPoint", email: siteConfig.contact.email, contactType: "customer support", availableLanguage: "French" },
