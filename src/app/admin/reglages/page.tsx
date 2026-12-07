@@ -47,7 +47,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/r
           />
         </Panel>
       )}
-      {tab === "banque" && <BankSettings bank={s.bank} email={admin.email} />}
+      {tab === "banque" && <BankSettings banks={s.banks} email={admin.email} />}
       {tab === "frais" && (
         <Panel title="Frais et délais" className="max-w-[880px]">
           <SectionForm

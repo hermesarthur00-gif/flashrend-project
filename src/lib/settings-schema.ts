@@ -2,12 +2,17 @@ import { z } from "zod";
 import { siteConfig } from "./site-config";
 
 const bankSchema = z.object({
+  id: z.string().trim().max(40),
   beneficiary: z.string().trim().max(120).default(""),
   iban: z.string().trim().max(64).default(""),
   swift: z.string().trim().max(20).default(""),
   bankName: z.string().trim().max(120).default(""),
   bankAddress: z.string().trim().max(200).default(""),
+  country: z.string().trim().max(80).default(""),
 });
+
+/** Nombre maximum de comptes de dépôt affichés aux clients. */
+export const MAX_BANKS = 5;
 
 export const settingsSchema = z.object({
   contact: z.object({
@@ -27,7 +32,8 @@ export const settingsSchema = z.object({
     mediator: z.string().trim().max(200).default(""),
     lastUpdated: z.string().trim().max(40).default(siteConfig.legal.lastUpdated),
   }),
-  bank: z.object({ USD: bankSchema, EUR: bankSchema }),
+  /** Comptes en euros sur lesquels les clients déposent. Le premier est le compte principal. */
+  banks: z.array(bankSchema).max(MAX_BANKS),
   money: z.object({
     managementFee: z.string().trim().max(80).default(""),
     depositFee: z.string().trim().max(80).default(""),
@@ -44,24 +50,31 @@ export const settingsSchema = z.object({
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
+export type BankDetails = Settings["banks"][number];
 
-const emptyBank = { beneficiary: "", iban: "", swift: "", bankName: "", bankAddress: "" };
+const emptyBank = { beneficiary: "", iban: "", swift: "", bankName: "", bankAddress: "", country: "" };
 
 export const DEFAULT_SETTINGS: Settings = {
   contact: { email: siteConfig.contact.email, phone: "", address: "" },
   legal: { companyName: "", legalForm: "", shareCapital: "", address: "", registration: "", vatNumber: "", director: "", host: "", mediator: "", lastUpdated: siteConfig.legal.lastUpdated },
-  bank: { USD: emptyBank, EUR: emptyBank },
+  banks: [],
   money: { managementFee: "", depositFee: "", withdrawalFee: 0, depositMin: 50, withdrawalMin: 20, eurUsdRate: 1.08, depositDelayStandard: "1 à 3 jours ouvrés", depositDelayInstant: "quelques minutes à quelques heures", investMin: 10, withdrawalDelay: "", kycDelay: "" },
 };
 
 /** Fusionne une valeur stockée avec les valeurs par défaut (champs ajoutés plus tard). */
 export function mergeSettings(raw: unknown): Settings {
-  const r = (raw ?? {}) as Partial<Settings>;
+  const r = (raw ?? {}) as Partial<Settings> & { bank?: { EUR?: Partial<BankDetails> } };
   const d = DEFAULT_SETTINGS;
+  // Ancien format : un seul compte EUR, repris comme compte principal.
+  const legacy = r.bank?.EUR?.iban ? [{ id: "principal", ...r.bank.EUR }] : [];
+  const banks = (Array.isArray(r.banks) ? r.banks : legacy)
+    .filter((b) => b && typeof b === "object" && b.id)
+    .slice(0, MAX_BANKS)
+    .map((b) => ({ ...emptyBank, ...b }) as BankDetails);
   return {
     contact: { ...d.contact, ...r.contact },
     legal: { ...d.legal, ...r.legal },
-    bank: { USD: { ...d.bank.USD, ...r.bank?.USD }, EUR: { ...d.bank.EUR, ...r.bank?.EUR } },
+    banks,
     money: { ...d.money, ...r.money },
   };
 }

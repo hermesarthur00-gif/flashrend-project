@@ -28,10 +28,10 @@ export default async function DepositPage() {
     );
   }
 
-  const bank = settings.bank.EUR;
+  const banks = settings.banks.filter((b) => b.iban);
   return (
     <Page narrow className="px-0 pt-0 lg:px-10 lg:pt-8">
-      {!bank.iban ? (
+      {banks.length === 0 ? (
         <div className="px-4 pt-6">
           <Alert tone="warning" title="Dépôts momentanément indisponibles">
             Les coordonnées bancaires de FlashRend ne sont pas encore renseignées. Réessayez un peu plus tard.
@@ -40,7 +40,7 @@ export default async function DepositPage() {
       ) : (
         <DepositFlow
           reference={user.reference!}
-          bank={bank}
+          banks={banks}
           min={settings.money.depositMin}
           delays={{ STANDARD: settings.money.depositDelayStandard, INSTANT: settings.money.depositDelayInstant }}
         />

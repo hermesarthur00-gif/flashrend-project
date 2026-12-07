@@ -8,7 +8,7 @@ import { Field, OtpInput, SubmitButton } from "@/components/app/form";
 import { Alert, Badge } from "@/components/app/primitives";
 import { Button } from "@/components/ui/button";
 import { maskEmail } from "@/components/account/auth-ui";
-import type { Settings } from "@/lib/settings-schema";
+import { MAX_BANKS, type BankDetails } from "@/lib/settings-schema";
 import { cn } from "@/lib/utils";
 import { confirmBankChange, requestBankChange, saveSettings, setRole } from "../actions";
 
@@ -30,16 +30,17 @@ export function SectionForm({ section, fields }: { section: "legal" | "contact" 
   );
 }
 
-type Bank = Settings["bank"]["EUR"];
+const maskIban = (iban: string) => (iban.length > 8 ? `${iban.slice(0, 4)} •••• ${iban.slice(-4)}` : iban);
 
-export function BankSettings({ bank, email }: { bank: Settings["bank"]; email: string }) {
-  const currency = "EUR" as const;
+/** Comptes de dépôt affichés aux clients : plusieurs possibles, le premier est le compte principal. */
+export function BankSettings({ banks, email }: { banks: BankDetails[]; email: string }) {
+  const [editing, setEditing] = useState<string | null>(banks.length === 0 ? "new" : null); // id, "new" ou null
   const [closed, setClosed] = useState<string | null>(null);
   const [reqState, reqAction] = useActionState(requestBankChange, undefined);
   const router = useRouter();
-  const b: Bank = bank[currency];
   const codeId = reqState?.codeId && reqState.codeId !== closed ? reqState.codeId : null;
-  const setCodeId = (v: null) => setClosed(v ?? reqState?.codeId ?? null);
+  const closeCode = () => setClosed(reqState?.codeId ?? null);
+  const current = editing && editing !== "new" ? banks.find((b) => b.id === editing) : undefined;
 
   useEffect(() => {
     if (reqState?.error) toast.error(reqState.error);
@@ -47,14 +48,18 @@ export function BankSettings({ bank, email }: { bank: Settings["bank"]; email: s
   }, [reqState]);
 
   return (
-    <Panel title="Coordonnées bancaires" right={<Badge tone="flash">Affichées aux clients</Badge>} className="max-w-[720px]">
-      <p className="m-0 text-sm text-ink-muted">Compte en euros sur lequel les clients font leurs dépôts. Les clients voient la mention « compte de notre gestionnaire de paiement ».</p>
+    <Panel title="Coordonnées bancaires" right={<Badge tone="flash">Affichées aux clients</Badge>} className="max-w-[760px]">
+      <p className="m-0 text-sm text-ink-muted">
+        Comptes en euros sur lesquels les clients font leurs dépôts. S&apos;il y en a plusieurs, le client choisit celui qu&apos;il utilise. Le pays est affiché avec les coordonnées pour éviter toute confusion.
+      </p>
+
       {codeId ? (
         <ActionForm
           action={confirmBankChange}
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-4 rounded-lg border border-line p-4"
           onDone={() => {
-            setCodeId(null);
+            closeCode();
+            setEditing(null);
             router.refresh();
           }}
         >
@@ -63,30 +68,78 @@ export function BankSettings({ bank, email }: { bank: Settings["bank"]; email: s
           <OtpInput />
           <div className="flex gap-2">
             <SubmitButton size="md" block={false} pendingLabel="Vérification…">
-              Confirmer la modification
+              Confirmer
             </SubmitButton>
-            <Button variant="ghost" onClick={() => setCodeId(null)}>
+            <Button variant="ghost" onClick={closeCode}>
               Annuler
             </Button>
           </div>
         </ActionForm>
-      ) : (
-        <form action={reqAction} key={currency} className="flex flex-col gap-3.5">
-          <input type="hidden" name="currency" value={currency} />
-          <Field label="Bénéficiaire" name="beneficiary" defaultValue={b.beneficiary} placeholder="ex. FlashRend SAS" required />
-          <Field label="IBAN" name="iban" defaultValue={b.iban} placeholder="ex. FR76 3000 6000 0112 3456 7890 189" spellCheck={false} required />
+      ) : editing ? (
+        <form action={reqAction} key={editing} className="flex flex-col gap-3.5 rounded-lg border border-line p-4">
+          <input type="hidden" name="op" value="save" />
+          <input type="hidden" name="id" value={current?.id ?? ""} />
+          <p className="m-0 font-bold">{current ? "Modifier les coordonnées" : banks.length ? "Nouvelles coordonnées" : "Compte principal"}</p>
+          <Field label="Bénéficiaire" name="beneficiary" defaultValue={current?.beneficiary} placeholder="ex. FlashRend SAS" required />
+          <Field label="IBAN" name="iban" defaultValue={current?.iban} placeholder="ex. FR76 3000 6000 0112 3456 7890 189" spellCheck={false} required />
           <div className="grid gap-3.5 sm:grid-cols-2">
-            <Field label="BIC / SWIFT" name="swift" defaultValue={b.swift} placeholder="ex. AGRIFRPP" spellCheck={false} />
-            <Field label="Banque (facultatif)" name="bankName" defaultValue={b.bankName} placeholder="ex. Nom de la banque" />
+            <Field label="BIC / SWIFT" name="swift" defaultValue={current?.swift} placeholder="ex. AGRIFRPP" spellCheck={false} />
+            <Field label="Banque (facultatif)" name="bankName" defaultValue={current?.bankName} placeholder="ex. Nom de la banque" />
           </div>
-          <Field label="Adresse de la banque (facultatif)" name="bankAddress" defaultValue={b.bankAddress} placeholder="ex. 12 rue de la Banque, 75002 Paris" />
+          <div className="grid gap-3.5 sm:grid-cols-[minmax(0,1fr)_220px]">
+            <Field label="Adresse de la banque (facultatif)" name="bankAddress" defaultValue={current?.bankAddress} placeholder="ex. 12 rue de la Banque, 75002 Paris" />
+            <Field label="Pays (facultatif)" name="country" defaultValue={current?.country} placeholder="ex. Belgique" autoComplete="off" />
+          </div>
           <Alert tone="warning" title="Changement sensible">
             Toute modification est confirmée par un code envoyé par e-mail et notée dans le journal.
           </Alert>
-          <SubmitButton size="md" block={false} className="self-start" pendingLabel="Envoi du code…">
-            Enregistrer
-          </SubmitButton>
+          <div className="flex gap-2">
+            <SubmitButton size="md" block={false} pendingLabel="Envoi du code…">
+              Enregistrer
+            </SubmitButton>
+            {banks.length > 0 && (
+              <Button variant="ghost" onClick={() => setEditing(null)}>
+                Annuler
+              </Button>
+            )}
+          </div>
         </form>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {banks.map((b, i) => (
+            <div key={b.id} className="fx-field flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 sm:flex-row sm:items-center">
+              <span className="grid size-11 shrink-0 place-items-center rounded-md bg-flash text-sm font-black text-on-flash">{i + 1}</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate font-bold">{b.bankName || b.beneficiary}</span>
+                  {i === 0 && <Badge tone="flash">Principal</Badge>}
+                  {b.country && <Badge>{b.country}</Badge>}
+                </div>
+                <span className="font-mono text-sm text-ink-muted tabular-nums">{maskIban(b.iban)}</span>
+                {b.bankName && <span className="truncate text-sm text-ink-muted">{b.beneficiary}</span>}
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setEditing(b.id)}>
+                  Modifier
+                </Button>
+                {banks.length > 1 && (
+                  <form action={reqAction}>
+                    <input type="hidden" name="op" value="delete" />
+                    <input type="hidden" name="id" value={b.id} />
+                    <SubmitButton variant="ghost" size="sm" block={false} pendingLabel="Envoi…">
+                      Supprimer
+                    </SubmitButton>
+                  </form>
+                )}
+              </div>
+            </div>
+          ))}
+          {banks.length < MAX_BANKS && (
+            <Button variant="ghost" className="self-start" onClick={() => setEditing("new")}>
+              + Ajouter des coordonnées
+            </Button>
+          )}
+        </div>
       )}
     </Panel>
   );

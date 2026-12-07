@@ -1,4 +1,5 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import type { ProfileId } from "@/generated/prisma/client";
@@ -9,7 +10,7 @@ import { notify } from "@/lib/server/notify";
 import { settleDueFlash } from "@/lib/server/flash";
 import { getSettings, SETTINGS_TAG } from "@/lib/server/settings";
 import { consumeActionCode, sendActionCode } from "@/lib/server/action-codes";
-import { mergeSettings, settingsSchema } from "@/lib/settings-schema";
+import { MAX_BANKS, mergeSettings, settingsSchema } from "@/lib/settings-schema";
 import { isAnonymized } from "@/lib/account-status";
 import { deleteOrAnonymize } from "@/lib/server/user-admin";
 import { PROFILE_LABELS, formatMoney, formatEUR } from "@/lib/utils";
@@ -284,22 +285,41 @@ export async function saveSettings(_: AdminState, form: FormData): Promise<Admin
 }
 
 const bankFields = z.object({
-  currency: z.literal("EUR"),
+  op: z.literal("save"),
+  id: z.string().trim().max(40).default(""),
   beneficiary: z.string().trim().min(2, "Indiquez le bénéficiaire.").max(120),
   iban: z.string().trim().min(6, "Indiquez l'IBAN ou le numéro de compte.").max(64),
-  swift: z.string().trim().max(20),
-  bankName: z.string().trim().max(120),
-  bankAddress: z.string().trim().max(200),
+  swift: z.string().trim().max(20).default(""),
+  bankName: z.string().trim().max(120).default(""),
+  bankAddress: z.string().trim().max(200).default(""),
+  country: z.string().trim().max(80).default(""),
 });
+const bankDelete = z.object({ op: z.literal("delete"), id: z.string().trim().min(1).max(40) });
+const bankChange = z.discriminatedUnion("op", [bankFields, bankDelete]);
 
-/** Coordonnées bancaires : changement sensible, confirmé par un code envoyé à l'admin. */
+const maskIban = (iban: string) => `${iban.slice(0, 4)} •••• ${iban.slice(-4)}`;
+
+/** Coordonnées bancaires (ajout, modification, suppression) : changement sensible, confirmé par un code envoyé à l'admin. */
 export async function requestBankChange(_: BankState, form: FormData): Promise<BankState> {
   const admin = await requireAdmin();
-  const parsed = bankFields.safeParse(Object.fromEntries(form));
+  const parsed = bankChange.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Coordonnées invalides." };
-  const data = { ...parsed.data, iban: parsed.data.iban.replace(/\s/g, "").toUpperCase(), swift: parsed.data.swift.replace(/\s/g, "").toUpperCase() };
+  const current = await getSettings();
+  let data: z.infer<typeof bankChange>;
+  let detail: string;
+  if (parsed.data.op === "delete") {
+    const target = current.banks.find((b) => b.id === parsed.data.id);
+    if (!target) return { error: "Ces coordonnées n'existent plus." };
+    if (current.banks.length === 1) return { error: "Gardez au moins un compte pour que les clients puissent déposer." };
+    data = parsed.data;
+    detail = `Suppression des coordonnées bancaires ${maskIban(target.iban)}${target.country ? ` (${target.country})` : ""} de FlashRend.`;
+  } else {
+    if (!parsed.data.id && current.banks.length >= MAX_BANKS) return { error: `${MAX_BANKS} comptes au maximum.` };
+    data = { ...parsed.data, id: parsed.data.id || randomUUID().slice(0, 8), iban: parsed.data.iban.replace(/\s/g, "").toUpperCase(), swift: parsed.data.swift.replace(/\s/g, "").toUpperCase() };
+    detail = `${parsed.data.id ? "Modification" : "Ajout"} des coordonnées bancaires ${maskIban(data.iban)}${data.country ? ` (${data.country})` : ""} de FlashRend.`;
+  }
   try {
-    const codeId = await sendActionCode(admin, "settings-change", data, `Modification des coordonnées bancaires ${data.currency} de FlashRend.`);
+    const codeId = await sendActionCode(admin, "settings-change", data, detail);
     return { ok: "Code envoyé par e-mail", codeId };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Envoi du code impossible." };
@@ -310,14 +330,28 @@ export async function confirmBankChange(_: AdminState, form: FormData): Promise<
   const admin = await requireAdmin();
   const check = await consumeActionCode(admin.id, String(form.get("codeId")), "settings-change", String(form.get("code") ?? ""));
   if (!check.ok) return { error: check.error };
-  const data = bankFields.parse(check.payload);
+  const change = bankChange.parse(check.payload);
   const current = await getSettings();
-  const { currency, ...bank } = data;
-  const next = mergeSettings({ ...current, bank: { ...current.bank, [currency]: bank } });
+  let banks = current.banks;
+  let ok: string;
+  if (change.op === "delete") {
+    if (banks.length === 1) return { error: "Gardez au moins un compte pour que les clients puissent déposer." };
+    banks = banks.filter((b) => b.id !== change.id);
+    ok = "Coordonnées supprimées";
+  } else {
+    const { op, ...bank } = change;
+    void op;
+    const exists = banks.some((b) => b.id === bank.id);
+    if (!exists && banks.length >= MAX_BANKS) return { error: `${MAX_BANKS} comptes au maximum.` };
+    banks = exists ? banks.map((b) => (b.id === bank.id ? bank : b)) : [...banks, bank];
+    ok = exists ? "Coordonnées modifiées" : "Coordonnées ajoutées";
+  }
+  const next = mergeSettings({ ...current, banks });
   await db.siteSettings.upsert({ where: { id: "site" }, create: { id: "site", data: next }, update: { data: next } });
-  await audit(admin.id, "settings.bank", { type: "settings", id: currency }, { before: current.bank[currency], after: bank });
+  const before = current.banks.find((b) => b.id === change.id) ?? null;
+  await audit(admin.id, "settings.bank", { type: "settings", id: change.id }, { op: change.op, before, after: change.op === "delete" ? null : change });
   updateTag(SETTINGS_TAG);
-  return { ok: `Coordonnées ${currency} enregistrées` };
+  return { ok };
 }
 
 // ---------------------------------------------------------------- flash 24 h

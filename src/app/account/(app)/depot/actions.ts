@@ -19,7 +19,10 @@ export async function submitDeposit(form: FormData): Promise<{ error?: string }>
   const proof = form.get("proof");
 
   const settings = await getSettings();
-  if (!settings.bank[currency].iban) return { error: "Les coordonnées bancaires ne sont pas encore disponibles." };
+  const banks = settings.banks.filter((b) => b.iban);
+  if (banks.length === 0) return { error: "Les coordonnées bancaires ne sont pas encore disponibles." };
+  const bank = banks.find((b) => b.id === String(form.get("bankId") ?? "")) ?? banks[0];
+  const bankLabel = `${[bank.bankName, bank.country].filter(Boolean).join(", ") || "compte"} (${bank.iban.slice(0, 4)} •••• ${bank.iban.slice(-4)})`;
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Indiquez le montant viré." };
   if (amount < settings.money.depositMin) return { error: `Le dépôt minimum est de ${formatEUR(settings.money.depositMin)}.` };
   if (!(proof instanceof File) || proof.size === 0) return { error: "Ajoutez la preuve du virement." };
@@ -44,7 +47,7 @@ export async function submitDeposit(form: FormData): Promise<{ error?: string }>
   await notify(user.id, { kind: "deposit", title: "Dépôt reçu, vérification en cours", body: `${formatMoney(amount, currency)} par ${METHOD_LABEL[method]}. Délai indicatif : ${delay}.`, url: `/account/depot/${deposit.id}` });
   await notifyAdmins({
     title: `Nouveau dépôt à vérifier : ${formatMoney(amount, currency)}`,
-    lines: [`${user.firstName ?? ""} ${user.lastName ?? ""} (${user.email}) déclare un ${METHOD_LABEL[method]} de ${formatMoney(amount, currency)}.`, `Référence : ${user.reference}.`, "La preuve du virement est jointe au dépôt dans l'admin."],
+    lines: [`${user.firstName ?? ""} ${user.lastName ?? ""} (${user.email}) déclare un ${METHOD_LABEL[method]} de ${formatMoney(amount, currency)}.`, `Référence : ${user.reference}.`, `Compte utilisé : ${bankLabel}.`, "La preuve du virement est jointe au dépôt dans l'admin."],
     path: `/admin/depots?id=${deposit.id}`,
     cta: "Vérifier le dépôt",
   });

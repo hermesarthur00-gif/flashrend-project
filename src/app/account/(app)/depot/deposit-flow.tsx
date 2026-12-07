@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { IconBolt, IconBuildingBank, IconCamera, IconChevronLeft, IconCircleCheck, IconShare } from "@tabler/icons-react";
+import { IconBolt, IconBuildingBank, IconCamera, IconChevronLeft, IconCircleCheck, IconShare, IconWorld } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Alert, Card, Glyph, IconTile } from "@/components/app/primitives";
 import { CopyButton } from "@/components/app/form";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn, formatEUR } from "@/lib/utils";
 import { submitDeposit } from "./actions";
 
-type Bank = { beneficiary: string; iban: string; swift: string; bankName: string; bankAddress: string };
+type Bank = { id: string; beneficiary: string; iban: string; swift: string; bankName: string; bankAddress: string; country: string };
 type Method = "STANDARD" | "INSTANT";
 
 /** Réduit les photos (2000 px, JPEG) pour rester sous la limite d'envoi. */
@@ -60,8 +60,10 @@ function CopyRow({ label, value, display, highlight }: { label: string; value: s
   );
 }
 
-export function DepositFlow({ reference, bank, min, delays }: { reference: string; bank: Bank; min: number; delays: Record<Method, string> }) {
+export function DepositFlow({ reference, banks, min, delays }: { reference: string; banks: Bank[]; min: number; delays: Record<Method, string> }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [bankId, setBankId] = useState(banks[0].id);
+  const bank = banks.find((b) => b.id === bankId) ?? banks[0];
   const [method, setMethod] = useState<Method>("STANDARD");
   const [raw, setRaw] = useState("");
   const [proof, setProof] = useState<File | null>(null);
@@ -119,7 +121,7 @@ export function DepositFlow({ reference, bank, min, delays }: { reference: strin
   }
 
   if (step === 2) {
-    const shareText = ["Virement FlashRend", `Bénéficiaire : ${bank.beneficiary}`, `IBAN : ${bank.iban}`, bank.swift && `BIC / SWIFT : ${bank.swift}`, bank.bankName && `Banque : ${bank.bankName}`, `Référence : ${reference}`].filter(Boolean).join("\n");
+    const shareText = ["Virement FlashRend", `Bénéficiaire : ${bank.beneficiary}`, `IBAN : ${bank.iban}`, bank.swift && `BIC / SWIFT : ${bank.swift}`, bank.bankName && `Banque : ${bank.bankName}`, bank.country && `Pays de la banque : ${bank.country}`, `Référence : ${reference}`].filter(Boolean).join("\n");
     return (
       <>
         <Head title="Virement en euros" onBack={() => setStep(1)} step={2} />
@@ -128,12 +130,52 @@ export function DepositFlow({ reference, bank, min, delays }: { reference: strin
           <Alert tone="info" title="Compte de notre gestionnaire de paiement">
             Ces coordonnées sont celles de notre gestionnaire de paiement, qui reçoit les dépôts pour FlashRend. Le bénéficiaire peut donc être différent de FlashRend : c&apos;est normal.
           </Alert>
-          <Card>
+          {banks.length > 1 && (
+            <div role="radiogroup" aria-label="Compte de dépôt" className="flex flex-col gap-2">
+              <span className="text-label">Choisissez le compte</span>
+              <div className="grid gap-2">
+                {banks.map((b, i) => {
+                  const on = b.id === bank.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setBankId(b.id)}
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-colors",
+                        on ? "border-ink bg-surface-raised" : "border-line bg-surface hover:border-line-strong",
+                      )}
+                    >
+                      <span className={cn("grid size-10 shrink-0 place-items-center rounded-md text-sm font-black transition-colors", on ? "bg-flash text-on-flash" : "bg-ink/6 text-ink-muted")}>{i + 1}</span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate font-bold">{b.country || b.bankName || `Compte ${i + 1}`}</span>
+                        <span className="truncate text-sm text-ink-muted tabular-nums">
+                          {b.country && b.bankName ? `${b.bankName} · ` : ""}
+                          {b.iban.slice(0, 4)} •••• {b.iban.slice(-4)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <Card key={bank.id} className="fx-field">
+            {bank.country && (
+              <div className="flex items-center gap-2 border-b border-line pb-3 text-sm">
+                <IconWorld size={18} stroke={1.75} className="text-ink-muted" />
+                <span className="text-ink-muted">Compte situé en</span>
+                <span className="font-bold">{bank.country}</span>
+              </div>
+            )}
             <CopyRow label="Bénéficiaire" value={bank.beneficiary} />
             <CopyRow label="IBAN" value={bank.iban} display={bank.iban.replace(/(.{4})/g, "$1 ").trim()} />
             {bank.swift && <CopyRow label="BIC / SWIFT" value={bank.swift} />}
             {bank.bankName && <CopyRow label="Banque" value={bank.bankName} />}
             {bank.bankAddress && <CopyRow label="Adresse de la banque" value={bank.bankAddress} />}
+            {bank.country && <CopyRow label="Pays de la banque" value={bank.country} />}
             <CopyRow label="Référence à indiquer" value={reference} highlight />
           </Card>
           <Alert tone="warning" title="N'oubliez pas la référence">
@@ -176,6 +218,7 @@ export function DepositFlow({ reference, bank, min, delays }: { reference: strin
             fd.set("method", method);
             fd.set("amount", raw);
             fd.set("proof", proof);
+            fd.set("bankId", bank.id);
             const res = await submitDeposit(fd);
             if (res?.error) toast.error(res.error);
           });
