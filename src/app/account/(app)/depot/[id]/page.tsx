@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { formatCrypto, walletLabel } from "@/lib/crypto-wallets";
 import { IconCheck, IconClock, IconX } from "@tabler/icons-react";
 import { Alert, Page, PageHeading, TopBar } from "@/components/app/primitives";
 import { Coin } from "@/components/ui/decor";
@@ -47,7 +48,10 @@ export default async function DepositTrackingPage({ params }: PageProps<"/accoun
   const credited = d.status === "CREDITED";
   const rejected = d.status === "REJECTED";
   const delay = d.method === "INSTANT" ? settings.money.depositDelayInstant : settings.money.depositDelayStandard;
+  const crypto = d.method === "CRYPTO";
   const declared = d.declaredAmount ? formatEUR(Number(d.declaredAmount)) : "Virement en euros";
+  const sent = crypto && d.cryptoAmount ? formatCrypto(Number(d.cryptoAmount), d.cryptoAsset ?? "") : null;
+  const modeLabel = crypto ? `Crypto · ${walletLabel(d.cryptoAsset ?? "", d.cryptoNetwork ?? "")}` : d.method === "INSTANT" ? "Virement instantané" : "Virement classique";
 
   return (
     <>
@@ -61,12 +65,13 @@ export default async function DepositTrackingPage({ params }: PageProps<"/accoun
           <span className="text-caption text-flash">{credited ? "COMPTE CRÉDITÉ" : rejected ? "DÉPÔT REFUSÉ" : "EN VÉRIFICATION"}</span>
           <p className="text-amount-xl m-0 mt-1.5 mb-1 pr-16">{credited && d.creditedEur ? formatEUR(Number(d.creditedEur)) : declared}</p>
           <span className="text-[13px] opacity-80">
-            {d.method === "INSTANT" ? "Virement instantané" : "Virement classique"} · réf. {d.reference}
+            {sent ? `${sent} · ` : ""}
+            {modeLabel} · réf. {d.reference}
           </span>
         </div>
 
         {!credited && !rejected && (
-          <Alert tone="info" title="Nous vérifions votre virement">
+          <Alert tone="info" title={crypto ? "Nous vérifions votre paiement" : "Nous vérifions votre virement"}>
             Délai indicatif : {delay}. Vous pouvez fermer l&apos;app : vous serez prévenu par notification et par e-mail dès que votre solde est crédité.
           </Alert>
         )}
@@ -77,14 +82,20 @@ export default async function DepositTrackingPage({ params }: PageProps<"/accoun
         )}
 
         <ol className="m-0 mt-2 list-none p-0">
-          <Step state="done" title="Dépôt déclaré" sub={`${declared} · ${formatDateTime(d.announcedAt)}`} />
+          <Step
+            state="done"
+            title="Dépôt déclaré"
+            sub={sent && d.cryptoRateEur ? `${sent} ≈ ${declared} (1 ${d.cryptoAsset} = ${formatEUR(Number(d.cryptoRateEur))}) · ${formatDateTime(d.announcedAt)}` : `${declared} · ${formatDateTime(d.announcedAt)}`}
+          />
           <Step
             state={rejected ? "failed" : credited ? "done" : "current"}
-            title={rejected ? "Virement non accepté" : credited ? "Virement reçu par FlashRend" : "Vérification par FlashRend"}
+            title={rejected ? (crypto ? "Paiement non accepté" : "Virement non accepté") : credited ? (crypto ? "Paiement reçu par FlashRend" : "Virement reçu par FlashRend") : "Vérification par FlashRend"}
             sub={
               rejected
                 ? "Rien n'a été crédité."
-                : credited && d.receivedAmount
+                : credited && crypto && d.cryptoReceived
+                  ? `${formatCrypto(Number(d.cryptoReceived), d.cryptoAsset ?? "")} reçus${d.receivedAt ? ` le ${formatDateTime(d.receivedAt)}` : ""}`
+                  : credited && d.receivedAmount
                   ? `${formatMoney(Number(d.receivedAmount), d.currency)} reçus${d.receivedAt ? ` le ${formatDateTime(d.receivedAt)}` : ""}`
                   : `Sous ${delay}`
             }

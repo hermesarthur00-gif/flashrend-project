@@ -156,6 +156,7 @@ enum DepositStatus {
 enum DepositMethod {
   STANDARD // virement classique
   INSTANT // virement instantané
+  CRYPTO // paiement en crypto vers une adresse FlashRend
 }
 
 enum WithdrawalStatus {
@@ -267,6 +268,14 @@ model Deposit {
   receivedAt     DateTime?
   processedById  String?
   note           String?
+  // Paiement crypto : montant envoyé, cours en euros figé à la déclaration (crédit = montant reçu × cours)
+  cryptoAsset    String? // USDT, USDC, BTC
+  cryptoNetwork  String? // TRC20, BEP20, ERC20, BTC
+  cryptoAddress  String? // adresse affichée au client au moment du dépôt
+  cryptoAmount   Decimal?      @db.Decimal(28, 10)
+  cryptoReceived Decimal?      @db.Decimal(28, 10)
+  cryptoRateEur  Decimal?      @db.Decimal(20, 8)
+  txHash         String?
   createdAt      DateTime      @default(now())
 
   @@index([status])

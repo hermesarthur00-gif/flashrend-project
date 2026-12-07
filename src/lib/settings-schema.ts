@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { siteConfig } from "./site-config";
+import { CRYPTO_ASSETS, CRYPTO_NETWORKS, DEFAULT_WALLETS, type Wallet } from "./crypto-wallets";
 
 const bankSchema = z.object({
   id: z.string().trim().max(40),
@@ -10,6 +11,15 @@ const bankSchema = z.object({
   bankAddress: z.string().trim().max(200).default(""),
   country: z.string().trim().max(80).default(""),
 });
+
+const walletSchema = z.object({
+  id: z.string().trim().max(40),
+  asset: z.enum(Object.keys(CRYPTO_ASSETS) as [keyof typeof CRYPTO_ASSETS]),
+  network: z.enum(Object.keys(CRYPTO_NETWORKS) as [keyof typeof CRYPTO_NETWORKS]),
+  address: z.string().trim().max(120),
+  active: z.boolean(),
+});
+export const MAX_WALLETS = 12;
 
 /** Nombre maximum de comptes de dépôt affichés aux clients. */
 export const MAX_BANKS = 5;
@@ -34,6 +44,8 @@ export const settingsSchema = z.object({
   }),
   /** Comptes en euros sur lesquels les clients déposent. Le premier est le compte principal. */
   banks: z.array(bankSchema).max(MAX_BANKS),
+  /** Adresses crypto sur lesquelles les clients peuvent payer. */
+  wallets: z.array(walletSchema).max(MAX_WALLETS),
   money: z.object({
     managementFee: z.string().trim().max(80).default(""),
     depositFee: z.string().trim().max(80).default(""),
@@ -58,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   contact: { email: siteConfig.contact.email, phone: "", address: "" },
   legal: { companyName: "", legalForm: "", shareCapital: "", address: "", registration: "", vatNumber: "", director: "", host: "", mediator: "", lastUpdated: siteConfig.legal.lastUpdated },
   banks: [],
+  wallets: DEFAULT_WALLETS,
   money: { managementFee: "", depositFee: "", withdrawalFee: 0, depositMin: 50, withdrawalMin: 20, eurUsdRate: 1.08, depositDelayStandard: "1 à 3 jours ouvrés", depositDelayInstant: "quelques minutes à quelques heures", investMin: 10, withdrawalDelay: "", kycDelay: "" },
 };
 
@@ -75,6 +88,7 @@ export function mergeSettings(raw: unknown): Settings {
     contact: { ...d.contact, ...r.contact },
     legal: { ...d.legal, ...r.legal },
     banks,
+    wallets: Array.isArray(r.wallets) ? (r.wallets.filter((w) => w && w.id && w.address && w.asset in CRYPTO_ASSETS && w.network in CRYPTO_NETWORKS).slice(0, MAX_WALLETS) as Wallet[]) : DEFAULT_WALLETS,
     money: { ...d.money, ...r.money },
   };
 }

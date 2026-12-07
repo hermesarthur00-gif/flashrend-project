@@ -5,13 +5,14 @@ import { requireAdmin } from "@/lib/server/session";
 import { getSettings } from "@/lib/server/settings";
 import { db } from "@/lib/server/db";
 import { formatDate } from "@/lib/utils";
-import { BankSettings, SectionForm, TeamForm } from "./settings-forms";
+import { BankSettings, SectionForm, TeamForm, WalletSettings } from "./settings-forms";
 
 export const metadata = { title: "Réglages" };
 
 const TABS = [
   { key: "societe", label: "Société" },
   { key: "banque", label: "Coordonnées bancaires" },
+  { key: "crypto", label: "Adresses crypto" },
   { key: "frais", label: "Frais et délais" },
   { key: "contact", label: "Contact" },
   { key: "equipe", label: "Équipe" },
@@ -48,6 +49,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/r
         </Panel>
       )}
       {tab === "banque" && <BankSettings banks={s.banks} email={admin.email} />}
+      {tab === "crypto" && <WalletSettings wallets={s.wallets} email={admin.email} />}
       {tab === "frais" && (
         <Panel title="Frais et délais" className="max-w-[880px]">
           <SectionForm

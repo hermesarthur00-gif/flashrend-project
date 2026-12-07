@@ -10,7 +10,8 @@ import { notify } from "@/lib/server/notify";
 import { settleDueFlash } from "@/lib/server/flash";
 import { getSettings, SETTINGS_TAG } from "@/lib/server/settings";
 import { consumeActionCode, sendActionCode } from "@/lib/server/action-codes";
-import { MAX_BANKS, mergeSettings, settingsSchema } from "@/lib/settings-schema";
+import { MAX_BANKS, MAX_WALLETS, mergeSettings, settingsSchema } from "@/lib/settings-schema";
+import { CRYPTO_ASSETS, CRYPTO_NETWORKS, NETWORKS_BY_ASSET, formatCrypto, maskAddress, validAddress, walletLabel } from "@/lib/crypto-wallets";
 import { isAnonymized } from "@/lib/account-status";
 import { deleteOrAnonymize } from "@/lib/server/user-admin";
 import { PROFILE_LABELS, formatMoney, formatEUR } from "@/lib/utils";
@@ -128,10 +129,14 @@ export async function reconcileDeposit(_: AdminState, form: FormData): Promise<A
   const d = await db.deposit.findUnique({ where: { id }, include: { user: true } });
   if (!d || d.status !== "ANNOUNCED") return { error: "Ce dépôt a déjà été traité." };
   if (!(amount > 0)) return { error: "Indiquez le montant reçu." };
-  const credited = Math.round(amount * 100) / 100;
+  // Crypto : l'admin saisit le montant reçu en crypto, crédité au cours figé à la déclaration du client.
+  const isCrypto = d.method === "CRYPTO" && d.cryptoRateEur;
+  const rate = isCrypto ? Number(d.cryptoRateEur) : 1;
+  const credited = Math.round(amount * rate * 100) / 100;
+  if (!(credited > 0)) return { error: "Montant crédité nul." };
   try {
     await db.$transaction(async (tx) => {
-    const claimed = await tx.deposit.updateMany({ where: { id, status: "ANNOUNCED" }, data: { status: "CREDITED", receivedAmount: amount, creditedEur: credited, receivedAt, processedById: admin.id } });
+    const claimed = await tx.deposit.updateMany({ where: { id, status: "ANNOUNCED" }, data: { status: "CREDITED", receivedAmount: isCrypto ? credited : amount, cryptoReceived: isCrypto ? amount : undefined, creditedEur: credited, receivedAt, processedById: admin.id } });
     if (claimed.count !== 1) throw new Error("Ce dépôt a déjà été traité.");
     await tx.user.update({ where: { id: d.userId }, data: { cashEur: { increment: credited.toFixed(2) } } });
     await tx.activity.updateMany({ where: { userId: d.userId, type: "DEPOSIT", pending: true, subtitle: { endsWith: `réf. ${d.reference}` }, createdAt: { gte: new Date(d.announcedAt.getTime() - 5000), lte: new Date(d.announcedAt.getTime() + 5000) } }, data: { pending: false, title: "Dépôt crédité", amountEur: credited } });
@@ -139,15 +144,21 @@ export async function reconcileDeposit(_: AdminState, form: FormData): Promise<A
   } catch (e) {
     return fail(e, "Le crédit n'a pas pu être enregistré.");
   }
-  const diff = d.declaredAmount && Math.abs(Number(d.declaredAmount) - amount) >= 0.01 ? ` Montant reçu : ${formatMoney(amount, d.currency)} (déclaré : ${formatMoney(Number(d.declaredAmount), d.currency)}).` : "";
+  const diff = isCrypto
+    ? d.cryptoAmount && Math.abs(Number(d.cryptoAmount) - amount) > 1e-9
+      ? ` Montant reçu : ${formatCrypto(amount, d.cryptoAsset ?? "")} (déclaré : ${formatCrypto(Number(d.cryptoAmount), d.cryptoAsset ?? "")}), au cours figé de ${formatEUR(rate)}.`
+      : ""
+    : d.declaredAmount && Math.abs(Number(d.declaredAmount) - amount) >= 0.01
+      ? ` Montant reçu : ${formatMoney(amount, d.currency)} (déclaré : ${formatMoney(Number(d.declaredAmount), d.currency)}).`
+      : "";
   await notify(d.userId, {
     kind: "deposit",
     title: "Votre compte est crédité",
     body: `${formatEUR(credited)} ajoutés à votre solde disponible. Vous pouvez maintenant les investir.${diff}`,
     url: "/account/investir",
-    email: { lines: [`Nous avons bien reçu votre virement : ${formatEUR(credited)} sont ajoutés à votre solde disponible.${diff}`, "Vous pouvez maintenant les investir depuis l'app, selon votre profil."], cta: "Investir" },
+    email: { lines: [`Nous avons bien reçu votre ${isCrypto ? "paiement crypto" : "virement"} : ${formatEUR(credited)} sont ajoutés à votre solde disponible.${diff}`, "Vous pouvez maintenant les investir depuis l'app, selon votre profil."], cta: "Investir" },
   });
-  await audit(admin.id, "deposit.credit", { type: "deposit", id }, { amount, credited, declared: d.declaredAmount ? Number(d.declaredAmount) : null });
+  await audit(admin.id, "deposit.credit", { type: "deposit", id }, { amount, credited, declared: d.declaredAmount ? Number(d.declaredAmount) : null, ...(isCrypto ? { asset: d.cryptoAsset, network: d.cryptoNetwork, rate } : {}) });
   revalidatePath("/admin", "layout");
   return { ok: `${formatEUR(credited)} crédités pour ${d.user.name}` };
 }
@@ -330,6 +341,7 @@ export async function confirmBankChange(_: AdminState, form: FormData): Promise<
   const admin = await requireAdmin();
   const check = await consumeActionCode(admin.id, String(form.get("codeId")), "settings-change", String(form.get("code") ?? ""));
   if (!check.ok) return { error: check.error };
+  if ((check.payload as { kind?: string })?.kind === "wallet") return { error: "Code non valable pour cette action." };
   const change = bankChange.parse(check.payload);
   const current = await getSettings();
   let banks = current.banks;
@@ -350,6 +362,76 @@ export async function confirmBankChange(_: AdminState, form: FormData): Promise<
   await db.siteSettings.upsert({ where: { id: "site" }, create: { id: "site", data: next }, update: { data: next } });
   const before = current.banks.find((b) => b.id === change.id) ?? null;
   await audit(admin.id, "settings.bank", { type: "settings", id: change.id }, { op: change.op, before, after: change.op === "delete" ? null : change });
+  updateTag(SETTINGS_TAG);
+  return { ok };
+}
+
+const walletSave = z.object({
+  op: z.literal("save"),
+  id: z.string().trim().max(40).default(""),
+  asset: z.enum(Object.keys(CRYPTO_ASSETS) as [keyof typeof CRYPTO_ASSETS], { message: "Choisissez la crypto." }),
+  network: z.enum(Object.keys(CRYPTO_NETWORKS) as [keyof typeof CRYPTO_NETWORKS], { message: "Choisissez le réseau." }),
+  address: z.string().trim().min(10, "Indiquez l'adresse.").max(120),
+  active: z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean()),
+});
+const walletDelete = z.object({ op: z.literal("delete"), id: z.string().trim().min(1).max(40) });
+const walletToggle = z.object({ op: z.literal("toggle"), id: z.string().trim().min(1).max(40) });
+const walletChange = z.discriminatedUnion("op", [walletSave, walletDelete, walletToggle]);
+
+/** Adresses crypto (ajout, modification, activation, suppression) : confirmées par un code envoyé à l'admin. */
+export async function requestWalletChange(_: BankState, form: FormData): Promise<BankState> {
+  const admin = await requireAdmin();
+  const parsed = walletChange.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Adresse invalide." };
+  const current = await getSettings();
+  const data = parsed.data;
+  let detail: string;
+  if (data.op === "save") {
+    if (!NETWORKS_BY_ASSET[data.asset].includes(data.network)) return { error: `${data.asset} n'est pas proposé sur ce réseau.` };
+    if (!validAddress(data.network, data.address)) return { error: `Cette adresse ne correspond pas au réseau ${CRYPTO_NETWORKS[data.network].label}.` };
+    if (current.wallets.some((w) => w.id !== data.id && w.asset === data.asset && w.network === data.network)) return { error: `Une adresse ${walletLabel(data.asset, data.network)} existe déjà : modifiez-la.` };
+    if (!data.id && current.wallets.length >= MAX_WALLETS) return { error: `${MAX_WALLETS} adresses au maximum.` };
+    data.id ||= `${data.asset}-${data.network}`.toLowerCase();
+    detail = `${current.wallets.some((w) => w.id === data.id) ? "Modification" : "Ajout"} de l'adresse ${walletLabel(data.asset, data.network)} ${maskAddress(data.address)}.`;
+  } else {
+    const target = current.wallets.find((w) => w.id === data.id);
+    if (!target) return { error: "Cette adresse n'existe plus." };
+    detail = `${data.op === "delete" ? "Suppression" : target.active ? "Désactivation" : "Activation"} de l'adresse ${walletLabel(target.asset, target.network)} ${maskAddress(target.address)}.`;
+  }
+  try {
+    const codeId = await sendActionCode(admin, "settings-change", { kind: "wallet", ...data }, detail);
+    return { ok: "Code envoyé par e-mail", codeId };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Envoi du code impossible." };
+  }
+}
+
+export async function confirmWalletChange(_: AdminState, form: FormData): Promise<AdminState> {
+  const admin = await requireAdmin();
+  const check = await consumeActionCode(admin.id, String(form.get("codeId")), "settings-change", String(form.get("code") ?? ""));
+  if (!check.ok) return { error: check.error };
+  const payload = check.payload as { kind?: string };
+  if (payload?.kind !== "wallet") return { error: "Code non valable pour cette action." };
+  const change = walletChange.parse(payload);
+  const current = await getSettings();
+  const before = current.wallets.find((w) => w.id === change.id) ?? null;
+  let wallets = current.wallets;
+  let ok: string;
+  if (change.op === "delete") {
+    wallets = wallets.filter((w) => w.id !== change.id);
+    ok = "Adresse supprimée";
+  } else if (change.op === "toggle") {
+    wallets = wallets.map((w) => (w.id === change.id ? { ...w, active: !w.active } : w));
+    ok = before?.active ? "Adresse désactivée" : "Adresse activée";
+  } else {
+    const { op, ...wallet } = change;
+    void op;
+    wallets = before ? wallets.map((w) => (w.id === wallet.id ? wallet : w)) : [...wallets, wallet];
+    ok = before ? "Adresse modifiée" : "Adresse ajoutée";
+  }
+  const next = mergeSettings({ ...current, wallets });
+  await db.siteSettings.upsert({ where: { id: "site" }, create: { id: "site", data: next }, update: { data: next } });
+  await audit(admin.id, "settings.wallet", { type: "settings", id: change.id }, { op: change.op, before, after: next.wallets.find((w) => w.id === change.id) ?? null });
   updateTag(SETTINGS_TAG);
   return { ok };
 }

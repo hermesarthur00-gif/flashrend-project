@@ -6,7 +6,9 @@ import { Stripes } from "@/components/ui/decor";
 import { requireAdmin } from "@/lib/server/session";
 import { db } from "@/lib/server/db";
 import { cn, formatDateTime, formatMoney, formatEUR } from "@/lib/utils";
-import { ReconcileForm, RejectDepositForm, UnannouncedForm } from "./deposit-forms";
+import { CryptoReconcileForm, ReconcileForm, RejectDepositForm, UnannouncedForm } from "./deposit-forms";
+import { Badge } from "@/components/app/primitives";
+import { CRYPTO_NETWORKS, formatCrypto, isCryptoNetwork, maskAddress, walletLabel } from "@/lib/crypto-wallets";
 import { DocViewer } from "../verifications/doc-viewer";
 
 export const metadata = { title: "Dépôts" };
@@ -18,7 +20,7 @@ const TABS: { key: string; label: string; status?: DepositStatus }[] = [
   { key: "tous", label: "Tous" },
 ];
 const STATUS = { ANNOUNCED: "pending", CREDITED: "done", REJECTED: "rejected" } as const;
-const METHOD = { STANDARD: "Classique", INSTANT: "Instantané" } as const;
+const METHOD = { STANDARD: "Classique", INSTANT: "Instantané", CRYPTO: "Crypto" } as const;
 
 export default async function DepositsPage({ searchParams }: PageProps<"/admin/depots">) {
   await requireAdmin();
@@ -52,7 +54,7 @@ export default async function DepositsPage({ searchParams }: PageProps<"/admin/d
                 </Link>
               </td>
               <td className="font-bold">{d.reference}</td>
-              <td>{METHOD[d.method]}</td>
+              <td>{d.method === "CRYPTO" ? <span className="flex items-center gap-1.5 whitespace-nowrap"><Badge tone="flash">Crypto</Badge><span className="text-sm">{walletLabel(d.cryptoAsset ?? "", d.cryptoNetwork ?? "")}</span></span> : METHOD[d.method]}</td>
               <td className="text-right font-semibold tabular-nums">{d.receivedAmount ? formatMoney(Number(d.receivedAmount), d.currency) : d.declaredAmount ? formatMoney(Number(d.declaredAmount), d.currency) : d.currency}</td>
               <td className="whitespace-nowrap">{formatDateTime(d.receivedAt ?? d.announcedAt)}</td>
               <td><StatusBadge status={STATUS[d.status]} label={d.status === "CREDITED" ? "Crédité" : d.status === "ANNOUNCED" ? "À vérifier" : undefined} /></td>
@@ -70,17 +72,50 @@ export default async function DepositsPage({ searchParams }: PageProps<"/admin/d
                 {selected.reference} · {selected.user.name}
               </h2>
               <div>
-                <KV label="Mode" value={`Virement ${METHOD[selected.method].toLowerCase()}`} />
-                {selected.declaredAmount && <KV label="Montant déclaré" value={formatMoney(Number(selected.declaredAmount), selected.currency)} />}
+                {selected.method === "CRYPTO" ? (
+                  <>
+                    <KV label="Mode" value={`Crypto · ${walletLabel(selected.cryptoAsset ?? "", selected.cryptoNetwork ?? "")}`} />
+                    {selected.cryptoAmount && <KV label="Montant envoyé" value={formatCrypto(Number(selected.cryptoAmount), selected.cryptoAsset ?? "")} />}
+                    {selected.cryptoRateEur && <KV label="Cours figé" value={`1 ${selected.cryptoAsset} = ${formatEUR(Number(selected.cryptoRateEur))}`} />}
+                    {selected.declaredAmount && <KV label="Équivalent déclaré" value={formatEUR(Number(selected.declaredAmount))} />}
+                    {selected.cryptoAddress && <KV label="Adresse" value={<span className="font-mono text-sm">{maskAddress(selected.cryptoAddress)}</span>} />}
+                    <KV
+                      label="Transaction"
+                      value={
+                        selected.txHash ? (
+                          isCryptoNetwork(selected.cryptoNetwork) && /^[0-9a-zA-Z]+$/.test(selected.txHash) ? (
+                            <a href={CRYPTO_NETWORKS[selected.cryptoNetwork].explorer(selected.txHash)} target="_blank" rel="noreferrer noopener" className="font-mono text-sm font-semibold underline underline-offset-2">
+                              {maskAddress(selected.txHash)} ↗
+                            </a>
+                          ) : (
+                            <span className="font-mono text-sm break-all">{selected.txHash}</span>
+                          )
+                        ) : (
+                          "Non indiqué"
+                        )
+                      }
+                    />
+                    {selected.cryptoReceived && <KV label="Reçu" value={formatCrypto(Number(selected.cryptoReceived), selected.cryptoAsset ?? "")} />}
+                  </>
+                ) : (
+                  <>
+                    <KV label="Mode" value={`Virement ${METHOD[selected.method].toLowerCase()}`} />
+                    {selected.declaredAmount && <KV label="Montant déclaré" value={formatMoney(Number(selected.declaredAmount), selected.currency)} />}
+                  </>
+                )}
                 <KV label="Déclaré le" value={formatDateTime(selected.announcedAt)} />
                 {selected.receivedAmount && <KV label="Montant reçu" value={formatMoney(Number(selected.receivedAmount), selected.currency)} />}
                 {selected.creditedEur && <KV label="Crédité" value={formatEUR(Number(selected.creditedEur))} />}
                 {selected.note && <KV label="Raison du refus" value={selected.note} />}
               </div>
-              {selected.proofId ? <DocViewer src={`/admin/documents/${selected.id}/preuve`} label="Preuve du virement" /> : <p className="m-0 text-sm text-ink-muted">Pas de preuve jointe (virement enregistré par un admin).</p>}
+              {selected.proofId ? <DocViewer src={`/admin/documents/${selected.id}/preuve`} label={selected.method === "CRYPTO" ? "Preuve du paiement" : "Preuve du virement"} /> : <p className="m-0 text-sm text-ink-muted">Pas de preuve jointe (virement enregistré par un admin).</p>}
               {selected.status === "ANNOUNCED" && (
                 <>
-                  <ReconcileForm id={selected.id} declared={selected.declaredAmount ? Number(selected.declaredAmount) : null} />
+                  {selected.method === "CRYPTO" && selected.cryptoRateEur ? (
+                    <CryptoReconcileForm id={selected.id} asset={selected.cryptoAsset ?? ""} declared={Number(selected.cryptoAmount ?? 0)} rate={Number(selected.cryptoRateEur)} />
+                  ) : (
+                    <ReconcileForm id={selected.id} declared={selected.declaredAmount ? Number(selected.declaredAmount) : null} />
+                  )}
                   <RejectDepositForm id={selected.id} />
                 </>
               )}

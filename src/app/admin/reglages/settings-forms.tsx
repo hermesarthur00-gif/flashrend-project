@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { maskEmail } from "@/components/account/auth-ui";
 import { MAX_BANKS, type BankDetails } from "@/lib/settings-schema";
 import { cn } from "@/lib/utils";
-import { confirmBankChange, requestBankChange, saveSettings, setRole } from "../actions";
+import { confirmBankChange, confirmWalletChange, requestBankChange, requestWalletChange, saveSettings, setRole } from "../actions";
+import { CRYPTO_ASSETS, CRYPTO_NETWORKS, NETWORKS_BY_ASSET, type CryptoAsset, type Wallet } from "@/lib/crypto-wallets";
 
 type F = { name: string; label: string; value: string; placeholder?: string; hint?: string; type?: string; wide?: boolean };
 
@@ -139,6 +140,140 @@ export function BankSettings({ banks, email }: { banks: BankDetails[]; email: st
               + Ajouter des coordonnées
             </Button>
           )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/** Adresses crypto affichées aux clients pour les dépôts. */
+export function WalletSettings({ wallets, email }: { wallets: Wallet[]; email: string }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [closed, setClosed] = useState<string | null>(null);
+  const [reqState, reqAction] = useActionState(requestWalletChange, undefined);
+  const router = useRouter();
+  const codeId = reqState?.codeId && reqState.codeId !== closed ? reqState.codeId : null;
+  const closeCode = () => setClosed(reqState?.codeId ?? null);
+  const current = editing && editing !== "new" ? wallets.find((w) => w.id === editing) : undefined;
+  const [asset, setAsset] = useState<CryptoAsset>("USDT");
+  const nets = NETWORKS_BY_ASSET[current?.asset ?? asset];
+
+  useEffect(() => {
+    if (reqState?.error) toast.error(reqState.error);
+    if (reqState?.codeId) toast.success(reqState.ok);
+  }, [reqState]);
+
+  const sel = "h-11 rounded-md border border-line-strong bg-surface px-3 text-[15px] font-medium";
+  return (
+    <Panel title="Adresses crypto" right={<Badge tone="flash">Affichées aux clients</Badge>} className="max-w-[760px]">
+      <p className="m-0 text-sm text-ink-muted">
+        Le client choisit la crypto puis le réseau, et voit l&apos;adresse correspondante avec son QR code. Une adresse désactivée n&apos;est plus proposée. Vérifiez chaque caractère : un envoi sur une mauvaise adresse est perdu.
+      </p>
+      {codeId ? (
+        <ActionForm
+          action={confirmWalletChange}
+          className="flex flex-col gap-4 rounded-lg border border-line p-4"
+          onDone={() => {
+            closeCode();
+            setEditing(null);
+            router.refresh();
+          }}
+        >
+          <input type="hidden" name="codeId" value={codeId} />
+          <p className="m-0 font-semibold">Code envoyé à {maskEmail(email)}</p>
+          <OtpInput />
+          <div className="flex gap-2">
+            <SubmitButton size="md" block={false} pendingLabel="Vérification…">
+              Confirmer
+            </SubmitButton>
+            <Button variant="ghost" onClick={closeCode}>
+              Annuler
+            </Button>
+          </div>
+        </ActionForm>
+      ) : editing ? (
+        <form action={reqAction} key={editing} className="flex flex-col gap-3.5 rounded-lg border border-line p-4">
+          <input type="hidden" name="op" value="save" />
+          <input type="hidden" name="id" value={current?.id ?? ""} />
+          <input type="hidden" name="active" value={String(current?.active ?? true)} />
+          <p className="m-0 font-bold">{current ? "Modifier l'adresse" : "Nouvelle adresse"}</p>
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label">Crypto</span>
+              <select name="asset" defaultValue={current?.asset ?? asset} onChange={(e) => setAsset(e.target.value as CryptoAsset)} className={sel} disabled={!!current}>
+                {(Object.keys(CRYPTO_ASSETS) as CryptoAsset[]).map((a) => (
+                  <option key={a} value={a}>
+                    {a} · {CRYPTO_ASSETS[a].name}
+                  </option>
+                ))}
+              </select>
+              {current && <input type="hidden" name="asset" value={current.asset} />}
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label">Réseau</span>
+              <select name="network" defaultValue={current?.network} key={current?.asset ?? asset} className={sel} disabled={!!current}>
+                {nets.map((n) => (
+                  <option key={n} value={n}>
+                    {CRYPTO_NETWORKS[n].label} · {CRYPTO_NETWORKS[n].chain}
+                  </option>
+                ))}
+              </select>
+              {current && <input type="hidden" name="network" value={current.network} />}
+            </label>
+          </div>
+          <Field label="Adresse du wallet" name="address" defaultValue={current?.address} placeholder="Collez l'adresse depuis votre wallet" spellCheck={false} autoComplete="off" className="[&_input]:font-mono" required />
+          <Alert tone="warning" title="Changement sensible">
+            Confirmé par un code envoyé par e-mail et noté dans le journal. L&apos;adresse est contrôlée selon le réseau choisi.
+          </Alert>
+          <div className="flex gap-2">
+            <SubmitButton size="md" block={false} pendingLabel="Envoi du code…">
+              Enregistrer
+            </SubmitButton>
+            <Button variant="ghost" onClick={() => setEditing(null)}>
+              Annuler
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {wallets.length === 0 && <p className="m-0 text-sm text-ink-muted">Aucune adresse : le paiement en crypto n&apos;est pas proposé aux clients.</p>}
+          {wallets.map((w) => (
+            <div key={w.id} className={cn("fx-field flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 sm:flex-row sm:items-center", !w.active && "opacity-60")}>
+              <span className="grid size-11 shrink-0 place-items-center rounded-full text-base font-black text-white" style={{ background: CRYPTO_ASSETS[w.asset].color }}>
+                {w.asset === "BTC" ? "₿" : w.asset === "USDT" ? "₮" : "$"}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold">{w.asset}</span>
+                  <Badge>{CRYPTO_NETWORKS[w.network].label}</Badge>
+                  {!w.active && <Badge tone="warning">Désactivée</Badge>}
+                </div>
+                <span className="font-mono text-sm break-all text-ink-muted">{w.address}</span>
+              </div>
+              <div className="flex shrink-0 gap-1.5">
+                <Button variant="secondary" size="sm" onClick={() => setEditing(w.id)}>
+                  Modifier
+                </Button>
+                <form action={reqAction}>
+                  <input type="hidden" name="op" value="toggle" />
+                  <input type="hidden" name="id" value={w.id} />
+                  <SubmitButton variant="ghost" size="sm" block={false} pendingLabel="Envoi…">
+                    {w.active ? "Désactiver" : "Activer"}
+                  </SubmitButton>
+                </form>
+                <form action={reqAction}>
+                  <input type="hidden" name="op" value="delete" />
+                  <input type="hidden" name="id" value={w.id} />
+                  <SubmitButton variant="ghost" size="sm" block={false} pendingLabel="Envoi…">
+                    Supprimer
+                  </SubmitButton>
+                </form>
+              </div>
+            </div>
+          ))}
+          <Button variant="ghost" className="self-start" onClick={() => setEditing("new")}>
+            + Ajouter une adresse
+          </Button>
         </div>
       )}
     </Panel>

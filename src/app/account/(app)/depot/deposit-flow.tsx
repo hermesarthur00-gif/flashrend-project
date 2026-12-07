@@ -1,52 +1,19 @@
 "use client";
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { IconBolt, IconBuildingBank, IconCamera, IconChevronLeft, IconCircleCheck, IconShare, IconWorld } from "@tabler/icons-react";
+import { IconBolt, IconBuildingBank, IconCamera, IconCircleCheck, IconCurrencyBitcoin, IconShare, IconWorld } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Alert, Card, Glyph, IconTile } from "@/components/app/primitives";
 import { CopyButton } from "@/components/app/form";
 import { Button } from "@/components/ui/button";
 import { cn, formatEUR } from "@/lib/utils";
 import { submitDeposit } from "./actions";
+import { Head, prepare } from "./flow-ui";
+import { CryptoDeposit } from "./crypto-deposit";
+import type { CryptoRates, Wallet } from "@/lib/crypto-wallets";
 
 type Bank = { id: string; beneficiary: string; iban: string; swift: string; bankName: string; bankAddress: string; country: string };
-type Method = "STANDARD" | "INSTANT";
-
-/** Réduit les photos (2000 px, JPEG) pour rester sous la limite d'envoi. */
-async function prepare(file: File): Promise<File> {
-  if (!file.type.startsWith("image/") || file.size < 1.5 * 1024 * 1024) return file;
-  try {
-    const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
-    return blob ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" }) : file;
-  } catch {
-    return file;
-  }
-}
-
-function Head({ title, onBack, step }: { title: string; onBack?: () => void; step: number }) {
-  const cls = "grid size-11 place-items-center rounded-md hover:bg-ink/8";
-  return (
-    <header className="flex h-14 items-center gap-2 px-2 lg:px-0">
-      {onBack ? (
-        <button type="button" onClick={onBack} aria-label="Retour" className={cls}>
-          <IconChevronLeft size={22} stroke={1.75} />
-        </button>
-      ) : (
-        <Link href="/account" aria-label="Retour" className={cls}>
-          <IconChevronLeft size={22} stroke={1.75} />
-        </Link>
-      )}
-      <h1 className="m-0 flex-1 text-center text-[17px] leading-6 font-bold lg:text-left lg:text-h2">{title}</h1>
-      <span className="w-11 text-center text-[13px] font-bold text-ink-muted">{step}/3</span>
-    </header>
-  );
-}
+type Method = "STANDARD" | "INSTANT" | "CRYPTO";
 
 function CopyRow({ label, value, display, highlight }: { label: string; value: string; display?: string; highlight?: boolean }) {
   return (
@@ -60,11 +27,11 @@ function CopyRow({ label, value, display, highlight }: { label: string; value: s
   );
 }
 
-export function DepositFlow({ reference, banks, min, delays }: { reference: string; banks: Bank[]; min: number; delays: Record<Method, string> }) {
+export function DepositFlow({ reference, banks, wallets, rates, min, delays }: { reference: string; banks: Bank[]; wallets: Wallet[]; rates: CryptoRates; min: number; delays: Record<"STANDARD" | "INSTANT", string> }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [bankId, setBankId] = useState(banks[0].id);
+  const [bankId, setBankId] = useState(banks[0]?.id);
   const bank = banks.find((b) => b.id === bankId) ?? banks[0];
-  const [method, setMethod] = useState<Method>("STANDARD");
+  const [method, setMethod] = useState<Method>(banks.length ? "STANDARD" : "CRYPTO");
   const [raw, setRaw] = useState("");
   const [proof, setProof] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,23 +39,29 @@ export function DepositFlow({ reference, banks, min, delays }: { reference: stri
   const amount = Number(raw.replace(/\s/g, "").replace(",", ".")) || 0;
   const tooLow = amount > 0 && amount < min;
 
+  if (step > 1 && method === "CRYPTO") return <CryptoDeposit wallets={wallets} initialRates={rates} min={min} onBack={() => setStep(1)} />;
+
   if (step === 1) {
+    const options = [
+      ...(banks.length
+        ? ([
+            ["STANDARD", "Virement classique", IconBuildingBank, `Crédité sous ${delays.STANDARD}`],
+            ["INSTANT", "Virement instantané", IconBolt, `Crédité sous ${delays.INSTANT}`],
+          ] as const)
+        : []),
+      ...(wallets.length ? ([["CRYPTO", "Crypto", IconCurrencyBitcoin, `${[...new Set(wallets.map((w) => w.asset))].join(", ")} · converti en euros`]] as const) : []),
+    ];
     return (
       <>
         <Head title="Déposer" step={1} />
         <div className="flex flex-col gap-4 px-4 pt-2 pb-6 lg:px-0">
           <div className="relative pr-16">
-            <h2 className="text-h2 m-0 mb-1.5 max-w-[16ch]">Comment faites-vous le virement ?</h2>
-            <p className="m-0 text-ink-muted">En euros, depuis un compte bancaire à votre nom. Votre solde est crédité après vérification par FlashRend.</p>
+            <h2 className="text-h2 m-0 mb-1.5 max-w-[16ch]">Comment voulez-vous déposer ?</h2>
+            <p className="m-0 text-ink-muted">Par virement en euros depuis un compte à votre nom, ou en crypto. Votre solde est crédité en euros après vérification par FlashRend.</p>
             <Glyph name="btc" size={56} rotate={12} className="-top-1.5 right-0" />
           </div>
-          <div role="radiogroup" aria-label="Type de virement" className="flex flex-col gap-3">
-            {(
-              [
-                ["STANDARD", "Virement classique", IconBuildingBank],
-                ["INSTANT", "Virement instantané", IconBolt],
-              ] as const
-            ).map(([m, label, Icon]) => {
+          <div role="radiogroup" aria-label="Mode de dépôt" className="flex flex-col gap-3">
+            {options.map(([m, label, Icon, sub]) => {
               const sel = m === method;
               return (
                 <button key={m} type="button" role="radio" aria-checked={sel} onClick={() => setMethod(m)} className={cn("flex w-full items-center gap-3.5 rounded-lg p-4 text-left text-ink", sel ? "border-2 border-ink bg-flash-soft" : "border border-line bg-surface-raised")}>
@@ -97,7 +70,7 @@ export function DepositFlow({ reference, banks, min, delays }: { reference: stri
                   </IconTile>
                   <span className="flex flex-1 flex-col">
                     <span className="text-[17px] font-bold">{label}</span>
-                    <span className="text-sm text-ink-muted">Crédité sous {delays[m]}</span>
+                    <span className="text-sm text-ink-muted">{sub}</span>
                   </span>
                 </button>
               );
@@ -107,7 +80,7 @@ export function DepositFlow({ reference, banks, min, delays }: { reference: stri
             <p className="m-0 text-sm text-ink-muted">Le virement instantané arrive en quelques secondes. Votre banque peut le facturer.</p>
           )}
           <Button size="lg" block className="mt-2" onClick={() => setStep(2)}>
-            Voir les coordonnées
+            {method === "CRYPTO" ? "Choisir la crypto" : "Voir les coordonnées"}
           </Button>
           <p className="m-0 text-center text-sm text-ink-muted">
             Un dépôt fait par erreur ?{" "}
@@ -271,7 +244,7 @@ export function DepositFlow({ reference, banks, min, delays }: { reference: stri
             )}
           </label>
         </div>
-        <Alert tone="info" title={`Délai de vérification : ${delays[method]}`}>
+        <Alert tone="info" title={`Délai de vérification : ${delays[method === "INSTANT" ? "INSTANT" : "STANDARD"]}`}>
           Nous vérifions la réception sur notre compte, puis votre solde est crédité. Vous êtes prévenu par notification et par e-mail.
         </Alert>
         <Button type="submit" size="lg" block disabled={pending || busy || !amount || tooLow || !proof}>

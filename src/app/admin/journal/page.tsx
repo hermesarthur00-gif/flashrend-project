@@ -37,6 +37,7 @@ const LABELS: Record<string, string> = {
   "settings.contact": "Contact modifié",
   "settings.money": "Frais et délais modifiés",
   "settings.bank": "Coordonnées bancaires modifiées",
+  "settings.wallet": "Adresse crypto modifiée",
   "team.add": "Administrateur ajouté",
   "team.remove": "Administrateur retiré",
 };
