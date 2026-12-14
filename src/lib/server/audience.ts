@@ -109,3 +109,22 @@ export async function getAudience() {
     devices: devices.map((r) => ({ label: r.label, value: Number(r.value) })),
   };
 }
+
+/** Résumé pour le tableau de bord : visites et inscriptions sur 1, 7 et 30 jours, avec la période précédente. */
+export async function getAudienceSummary() {
+  const today = parisDay();
+  const start = new Date(today.getTime() - 59 * 86_400_000);
+  const rows = await db.$queryRaw<{ day: Date; visits: bigint }[]>(
+    Prisma.sql`SELECT "day", COUNT(DISTINCT "visitor") AS visits FROM "PageView" WHERE "day" >= ${start} GROUP BY "day"`,
+  );
+  const ago = (d: Date) => Math.round((today.getTime() - d.getTime()) / 86_400_000);
+  const between = (from: number, to: number) => rows.filter((r) => ago(r.day) >= from && ago(r.day) < to).reduce((s, r) => s + Number(r.visits), 0);
+  return {
+    today: between(0, 1),
+    yesterday: between(1, 2),
+    week: between(0, 7),
+    prevWeek: between(7, 14),
+    month: between(0, 30),
+    prevMonth: between(30, 60),
+  };
+}

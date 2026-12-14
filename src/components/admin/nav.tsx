@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { IconLayoutDashboard, IconUsers, IconId, IconArrowDownLeft, IconArrowUpRight, IconArrowBackUp, IconChartPie, IconBolt, IconMail, IconSettings, IconHistory, IconBook, IconChevronDown } from "@tabler/icons-react";
+import { IconLayoutDashboard, IconChartBar, IconUsers, IconId, IconArrowDownLeft, IconArrowUpRight, IconArrowBackUp, IconChartPie, IconBolt, IconMail, IconSettings, IconHistory, IconBook, IconChevronDown } from "@tabler/icons-react";
 import { ProfileMenu } from "@/components/ui/profile-menu";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
   { href: "/admin", label: "Tableau de bord", Icon: IconLayoutDashboard },
+  { href: "/admin/audience", label: "Audience", Icon: IconChartBar },
   { href: "/admin/clients", label: "Clients", Icon: IconUsers },
   { href: "/admin/verifications", label: "Vérifications", Icon: IconId, count: "kyc" },
   { href: "/admin/depots", label: "Dépôts", Icon: IconArrowDownLeft, count: "deposits" },

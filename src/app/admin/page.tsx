@@ -6,18 +6,23 @@ import { ButtonLink } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/server/session";
 import { getAumParts, getFlows } from "@/lib/server/portfolio";
 import { db } from "@/lib/server/db";
-import { getAudience } from "@/lib/server/audience";
-import { AudiencePanel } from "@/components/admin/audience";
+import { getAudienceSummary } from "@/lib/server/audience";
 import { PROFILE_LABELS, daysAgo, formatDateTime, formatMoney, formatEUR } from "@/lib/utils";
 
 export const metadata = { title: "Tableau de bord" };
+
+function trend(now: number, before: number, label: string) {
+  if (!before) return now ? "Voir l'audience" : "Pas encore de visites";
+  const p = Math.round(((now - before) / before) * 100);
+  return `${p > 0 ? "+" : ""}${p} % vs ${label}`;
+}
 
 export default async function AdminDashboard() {
   await requireAdmin();
   const since = daysAgo(90);
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   const [audience, flows, parts, active, newThisMonth, kycPending, oldestKyc, deposits, withdrawals, wdSum, byProfile, snaps] = await Promise.all([
-    getAudience(),
+    getAudienceSummary(),
     getFlows(),
     getAumParts(),
     db.user.count({ where: { role: "CLIENT", kycStatus: "APPROVED", suspendedAt: null } }),
@@ -59,9 +64,11 @@ export default async function AdminDashboard() {
           </ButtonLink>
         </Panel>
       </div>
-      <Panel title="Audience du site" right={<span className="text-[13px] text-ink-muted">Site public et pages de connexion</span>}>
-        <AudiencePanel {...audience} />
-      </Panel>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <Kpi label="Visites aujourd'hui" value={String(audience.today)} sub={trend(audience.today, audience.yesterday, "hier")} tone={audience.yesterday && audience.today >= audience.yesterday ? "up" : undefined} href="/admin/audience" />
+        <Kpi label="Visites · 7 jours" value={String(audience.week)} sub={trend(audience.week, audience.prevWeek, "semaine précédente")} tone={audience.prevWeek && audience.week >= audience.prevWeek ? "up" : undefined} href="/admin/audience" />
+        <Kpi label="Visites · 30 jours" value={String(audience.month)} sub={trend(audience.month, audience.prevMonth, "mois précédent")} tone={audience.prevMonth && audience.month >= audience.prevMonth ? "up" : undefined} href="/admin/audience" />
+      </div>
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Dépôts à vérifier" right={<Link href="/admin/depots" className="text-sm font-semibold">Tout voir</Link>}>
           <Table head={["Client", "Montant", "Déclaré", ""]} align={["left", "left", "left", "right"]}>
