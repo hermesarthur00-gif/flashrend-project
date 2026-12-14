@@ -6,6 +6,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/server/session";
 import { getAumParts, getFlows } from "@/lib/server/portfolio";
 import { db } from "@/lib/server/db";
+import { getAudience } from "@/lib/server/audience";
+import { AudiencePanel } from "@/components/admin/audience";
 import { PROFILE_LABELS, daysAgo, formatDateTime, formatMoney, formatEUR } from "@/lib/utils";
 
 export const metadata = { title: "Tableau de bord" };
@@ -14,7 +16,8 @@ export default async function AdminDashboard() {
   await requireAdmin();
   const since = daysAgo(90);
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const [flows, parts, active, newThisMonth, kycPending, oldestKyc, deposits, withdrawals, wdSum, byProfile, snaps] = await Promise.all([
+  const [audience, flows, parts, active, newThisMonth, kycPending, oldestKyc, deposits, withdrawals, wdSum, byProfile, snaps] = await Promise.all([
+    getAudience(),
     getFlows(),
     getAumParts(),
     db.user.count({ where: { role: "CLIENT", kycStatus: "APPROVED", suspendedAt: null } }),
@@ -56,6 +59,9 @@ export default async function AdminDashboard() {
           </ButtonLink>
         </Panel>
       </div>
+      <Panel title="Audience du site" right={<span className="text-[13px] text-ink-muted">Site public et pages de connexion</span>}>
+        <AudiencePanel {...audience} />
+      </Panel>
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Dépôts à vérifier" right={<Link href="/admin/depots" className="text-sm font-semibold">Tout voir</Link>}>
           <Table head={["Client", "Montant", "Déclaré", ""]} align={["left", "left", "left", "right"]}>

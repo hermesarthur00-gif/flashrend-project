@@ -3,6 +3,7 @@ import { SiteFooter } from "@/components/landing/sections";
 import { SupportChat } from "@/components/support-chat";
 import { BackToTop } from "@/components/landing/back-to-top";
 import { ScrollAnimations } from "@/components/landing/scroll-animations";
+import { Track } from "@/components/track";
 
 export default function PublicLayout({ children }: LayoutProps<"/">) {
   return (
@@ -12,6 +13,7 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
       <SiteFooter />
       <BackToTop />
       <SupportChat />
+      <Track />
     </ScrollAnimations>
   );
 }

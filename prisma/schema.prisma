@@ -504,3 +504,19 @@ model RefundRequest {
   @@index([status, createdAt])
   @@index([depositId])
 }
+
+/// Mesure d'audience maison, sans cookie ni IP : une ligne par page vue sur le site public.
+/// `visitor` est une empreinte anonyme renouvelée chaque jour (IP + navigateur + sel du jour, hachés).
+model PageView {
+  id       String   @id @default(cuid())
+  day      DateTime @db.Date
+  at       DateTime @default(now())
+  path     String
+  visitor  String
+  source   String // google, facebook, direct, autre domaine…
+  country  String?
+  device   String // mobile, tablette, ordinateur
+
+  @@index([day])
+  @@index([day, visitor])
+}

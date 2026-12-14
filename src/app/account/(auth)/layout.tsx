@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
 import { Stripes, Coin } from "@/components/ui/decor";
 import { Glyph } from "@/components/app/primitives";
+import { Track } from "@/components/track";
 
 export default function AuthLayout({ children }: LayoutProps<"/account">) {
   return (
     <div className="flex min-h-dvh flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <Track />
       <aside className="relative hidden overflow-hidden bg-flash p-12 text-on-flash lg:flex lg:flex-col lg:justify-between">
         <Link href="/" aria-label="Retour au site FlashRend" className="relative w-fit">
           <Logo size={36} />
