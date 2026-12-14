@@ -84,7 +84,14 @@ export default async function PrivacyPage() {
         {
           id: "cookies",
           title: "Cookies",
-          body: <p>Le site utilise uniquement les cookies nécessaires à son fonctionnement et à la sécurité de votre session. Aucun cookie publicitaire n&apos;est déposé.</p>,
+          body: (
+            <>
+              <p>Le site utilise uniquement les cookies nécessaires à son fonctionnement et à la sécurité de votre session. Aucun cookie publicitaire n&apos;est déposé.</p>
+              <p>
+                Pour connaître la fréquentation du site, nous mesurons l&apos;audience sans cookie : page consultée, site d&apos;origine, pays et type d&apos;appareil. Votre adresse IP n&apos;est jamais enregistrée ; elle sert uniquement à calculer une empreinte anonyme qui change chaque jour. Ces statistiques restent chez FlashRend, ne sont ni croisées ni transmises à des tiers, et sont supprimées au bout de 13 mois.
+              </p>
+            </>
+          ),
         },
       ]}
     />
